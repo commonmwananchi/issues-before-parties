@@ -1,0 +1,11 @@
+{
+  "title": "Issues Before Parties: a template and read-only demo for comparing political parties by issue",
+  "upload_type": "software",
+  "creators": [
+    { "name": "Common Mwananchi" }
+  ],
+  "description": "<p>An open template and read-only demonstration for comparing political parties by the issues that shape daily life. For every party it asks four questions: what does it promise, how has it voted, what has it delivered, and can the promise be done? Every entry carries a source and a status (unverified, verified, disputed or rejected).</p><p>The repository holds the web app, the blank template of 10 categories and 34 issues, a small set of sample UK data (unverified unless marked otherwise), and step-by-step instructions for setting up your own version for your own country on free tools.</p><p>It accompanies the manual <em>Issues Before Parties: Which Party Is Me?</em> by Common Mwananchi.</p>",
+  "keywords": ["voting advice", "political parties", "manifestos", "civic technology", "open data", "elections", "Common Mwananchi"],
+  "license": "mit",
+  "access_right": "open"
+}
