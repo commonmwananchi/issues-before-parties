@@ -1,5 +1,5 @@
 {
- "saved": "2026-12-05",
+ "saved": "2026-12-17",
  "docs": [
   {
    "collection": "countries",
@@ -35,7 +35,11 @@
     "text": "Says it will seek a veterinary agreement with the EU to prevent unnecessary border checks and help tackle the cost of food.",
     "type": "says",
     "url": "https://labour.org.uk/wp-content/uploads/2024/06/Change-Labour-manifesto-2024-screen-reader.pdf",
-    "value": ""
+    "value": "",
+    "year": "2024",
+    "src": "Manifesto",
+    "date": "2024",
+    "origin": "editor"
    }
   },
   {
@@ -55,7 +59,11 @@
     "text": "Promises 1.5 million new homes in England over the parliament, with mandatory housing targets restored.",
     "type": "says",
     "url": "https://labour.org.uk/wp-content/uploads/2024/06/Change-Labour-manifesto-2024-screen-reader.pdf",
-    "value": ""
+    "value": "",
+    "year": "2024",
+    "src": "Manifesto",
+    "date": "2024",
+    "origin": "editor"
    }
   },
   {
@@ -75,7 +83,11 @@
     "text": "Promises a large increase in social and affordable housebuilding, putting new social rented homes first.",
     "type": "says",
     "url": "https://labour.org.uk/wp-content/uploads/2024/06/Change-Labour-manifesto-2024-screen-reader.pdf",
-    "value": ""
+    "value": "",
+    "year": "2024",
+    "src": "Manifesto",
+    "date": "2024",
+    "origin": "editor"
    }
   },
   {
@@ -95,7 +107,11 @@
     "text": "Promises a publicly owned company, Great British Energy, with 8.3 billion pounds over the parliament to invest in clean power.",
     "type": "says",
     "url": "https://labour.org.uk/wp-content/uploads/2024/06/Change-Labour-manifesto-2024-screen-reader.pdf",
-    "value": ""
+    "value": "",
+    "year": "2024",
+    "src": "Manifesto",
+    "date": "2024",
+    "origin": "editor"
    }
   },
   {
@@ -113,7 +129,11 @@
     "text": "The manifesto's Green Prosperity Plan names a time-limited windfall tax on oil and gas firms and borrowing as funding. This is the party's own statement, not an independent assessment.",
     "type": "doability",
     "url": "https://labour.org.uk/wp-content/uploads/2024/06/Change-Labour-manifesto-2024-screen-reader.pdf",
-    "value": "Cost and funding stated"
+    "value": "Cost and funding stated",
+    "year": "2024",
+    "src": "Manifesto",
+    "date": "2024",
+    "origin": "editor"
    }
   }
  ]

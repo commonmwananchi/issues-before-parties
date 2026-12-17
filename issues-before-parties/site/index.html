@@ -63,13 +63,14 @@ const T=[
 ["How government is run",[["Elections","Winner takes all|Proportional|Mixed","Clear governments against seats matching votes"],["Central or local power","Strong national government|More local power","Consistency against local control"],["Corruption","Independent watchdogs|Open spending records|Tougher penalties","Cleaner government against cost and misuse"]]]
 ].map(([name,is])=>({name,issues:is.map(([n,o,t])=>({name:n,options:o.split("|"),trade:t}))}));
 const TYPES={says:"Promise",votes:"Votes",delivered:"Delivered",doability:"Can it be done?"};
-const SRC=["Manifesto","Parliament or legislature record","Government data","News report","Study or research","Other"];
+const SRC=["Manifesto","Parliament or legislature record","Government data","News report","Study or research","Fact-checker assessment","Other"];
+const ORIGIN=[["editor","Classified by an editor from a public source"],["party","Published by the party itself in this format"]];
 const VALUES={votes:["Matches promise","Against promise","Mixed","No record"],delivered:["Kept","Partly kept","Not kept","Too early","Cannot be tested"],doability:["Cost and funding stated","Partly stated","Not stated","Experts disagree"]};
 
 const $=id=>document.getElementById(id);
 function h(tag,props,...kids){const e=document.createElement(tag);for(const[k,v]of Object.entries(props||{})){if(k.startsWith("on"))e[k]=v;else if(k==="class")e.className=v;else if(k in e)e[k]=v;else e.setAttribute(k,v)}e.append(...kids.flat().filter(x=>x!=null&&x!==false));return e}
 let db=null,uid=null,reviewer=false,canWrite=true;
-const D={countries:[],categories:[],parties:[],entries:[],reviews:[],flags:[]};
+const D={countries:[],categories:[],parties:[],entries:[],reviews:[],flags:[],terms:[]};
 const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let country=store.get("country",""),tab="match",picks=store.get("picks",{}),onlyVer=false,mode="user",editing=null,openCat="Prices and cost of living",pending=false;
 let timer;function say(t){const m=$("msg");m.textContent=t;m.hidden=false;clearTimeout(timer);timer=setTimeout(()=>m.hidden=true,5000)}
@@ -99,34 +100,113 @@ const sel=(opts,p={})=>{const{value,...rest}=p,e=h("select",rest,opts.map(o=>Arr
 function form(id,fields,label,submit){const b=h("button",{class:"main",type:"submit",disabled:!canWrite},label);
  return h("form",{id,onsubmit:async ev=>{ev.preventDefault();b.disabled=true;const ok=await submit();b.disabled=false;if(ok){ev.target.reset();document.activeElement.blur();render()}}},fields,h("div",{class:"row"},b))}
 
-function entryEl(e,withContext){const p=D.parties.find(p=>p.id===e.party),s=status(e),url=String(e.url||"");
- const flags=D.flags.filter(f=>f.entry===e.id),r=D.reviews.find(r=>r.id===e.id);
- return h("div",{class:"entry"},h("div",{class:"row"},h("strong",{},p?p.name+mark(p):"Unknown party"),h("span",{class:"tag kind"},TYPES[e.type]||"Information"),e.value&&h("span",{class:"tag res"},String(e.value)),h("span",{class:"tag "+s},s),e.src&&h("span",{class:"tag res"},String(e.src))),
+const PCOLS=["Kept","Partly kept","Not kept","Too early","Cannot be tested"];
+function resolve(id){let e=D.entries.find(x=>x.id===id);const seen=new Set();while(e&&!seen.has(e.id)&&replaced(e)){seen.add(e.id);const n=editsOf(e).find(x=>status(x)==="verified")||editsOf(e)[0];if(!n)break;e=n}return e}
+const repliesOf=e=>D.entries.filter(x=>x.type==="reply"&&status(x)!=="rejected"&&current(x)&&resolve(x.about)?.id===e.id).sort((a,b)=>a.at-b.at);
+const clip=(t,n)=>{t=String(t||"");return t.length>n?t.slice(0,n)+"…":t};
+function promiseOptions(party,cat,issue,skip){return D.entries.filter(x=>x.country===country&&x.party===party&&x.cat===cat&&x.issue===issue&&x.type==="says"&&current(x)&&x.id!==skip).sort((a,b)=>a.at-b.at).map(x=>[x.id,clip(x.text,90)])}
+const NOLINK=["","Not linked to a specific promise"];
+const heldPower=(party,year)=>D.terms.some(t=>t.party===party&&String(t.year)===String(year)&&status(t)!=="rejected");
+const DAYS=14;
+function dueInfo(e){if(!e.notified)return"Party notification not recorded.";const d=new Date(e.notified+"T00:00:00Z");if(isNaN(d))return"Party notification not recorded.";
+ const due=new Date(d.getTime()+DAYS*864e5),ds=due.toISOString().slice(0,10),today=new Date().toISOString().slice(0,10);
+ const replied=repliesOf(e).length>0;
+ return"Party told about this rating on "+e.notified+". "+(replied?"The party has replied (below).":today>ds?"No reply recorded. The reply was due by "+ds+".":"Reply due by "+ds+".")}
+
+function challengeEl(e,pfx,label){return h("details",{},h("summary",{class:"mute"},label||"Challenge this entry"),form(pfx+"f-"+e.id,[field("What is wrong? Add a link if you can.",inp({id:pfx+"why-"+e.id,required:true,maxLength:500}))],"Send challenge",()=>write("flags/"+newId(),{entry:e.id,reason:$(pfx+"why-"+e.id).value.trim(),by:uid,at:Date.now()},"Challenge recorded")))}
+
+function replyForm(e){const id=k=>"rp-"+k+"-"+e.id;
+ return h("details",{},h("summary",{class:"mute"},"Record the party's reply"),form(id("f"),[
+  field("What the party said, in your own words",h("textarea",{id:id("text"),rows:3,required:true,maxLength:1500})),
+  field("Link to the reply (https://)",inp({id:id("url"),type:"url",required:true,pattern:"https://.*",maxLength:600})),
+  field("Date of the reply",inp({id:id("date"),type:"date"})),
+  field("Who is recording this? (institution name, or Individual)",inp({id:id("org"),required:true,defaultValue:store.get("org","")}))],"Add reply as unverified",()=>{const org=$(id("org")).value.trim();store.set("org",org);
+   return write("entries/"+newId(),{country:e.country,cat:e.cat,issue:e.issue,party:e.party,type:"reply",about:e.id,text:$(id("text")).value.trim(),url:$(id("url")).value.trim(),date:$(id("date")).value,org,by:uid,at:Date.now()},"Reply added. It shows as unverified.")}))}
+
+function replyEl(e,withContext,pfx){const p=D.parties.find(p=>p.id===e.party),s=status(e),url=String(e.url||""),t=resolve(e.about),r=D.reviews.find(r=>r.id===e.id);
+ return h("div",{class:"entry"},h("div",{class:"row"},h("strong",{},(p?p.name:"Party")+" reply"),h("span",{class:"tag kind"},"Right of reply"),h("span",{class:"tag "+s},s)),
+  withContext&&t&&h("span",{class:"mute"},"Reply to: "+clip(t.text,120)),
+  h("p",{},String(e.text||"")),
+  h("span",{class:"mute"},url.startsWith("https://")?h("a",{href:url,target:"_blank",rel:"noopener"},"Source"):"No source link",e.date?", dated "+e.date:"",". Recorded by: "+(e.org||"not stated")),
+  r&&r.note&&r.rev===e.at&&h("span",{class:"mute"},"Reviewer: "+r.note),
+  D.flags.filter(f=>f.entry===e.id&&f.at>=e.at).map(f=>h("span",{class:"mute"},"Challenge: "+f.reason)),
+  mode==="editor"&&challengeEl(e,pfx||"","Challenge this reply"))}
+
+function entryEl(e,withContext){if(e.type==="reply")return replyEl(e,withContext);
+ const p=D.parties.find(p=>p.id===e.party),s=status(e),url=String(e.url||"");
+ const flags=D.flags.filter(f=>f.entry===e.id),r=D.reviews.find(r=>r.id===e.id),reps=repliesOf(e),circUrl=String(e.circUrl||"");
+ return h("div",{class:"entry"},h("div",{class:"row"},h("strong",{},p?p.name+mark(p):"Unknown party"),h("span",{class:"tag kind"},TYPES[e.type]||"Information"),e.value&&h("span",{class:"tag res"},String(e.value)),h("span",{class:"tag "+s},s),e.year&&h("span",{class:"tag res"},String(e.year)),e.src&&h("span",{class:"tag res"},String(e.src)),e.origin==="party"&&h("span",{class:"tag res"},"Party-published")),
   withContext&&h("span",{class:"mute"},key(e.cat,e.issue)),
   h("p",{},String(e.text||"")),
   [].concat(e.options||[]).length>0&&h("span",{class:"mute"},"Counts as: "+[].concat(e.options).join(", ")),
-  h("span",{class:"mute"},url.startsWith("https://")?h("a",{href:url,target:"_blank",rel:"noopener"},"Source"):"No source link",e.page?", page "+e.page:"",e.date?", dated "+e.date:"",". Added by: "+(e.org||"not stated")),
+  e.circ&&h("span",{class:"mute"},"What changed (this explains the result and does not change it): "+e.circ+" ",circUrl.startsWith("https://")&&h("a",{href:circUrl,target:"_blank",rel:"noopener"},"Source")),
+  h("span",{class:"mute"},url.startsWith("https://")?h("a",{href:url,target:"_blank",rel:"noopener"},"Source"):"No source link",e.page?", page "+e.page:"",e.date?", dated "+e.date:"",". Added by: "+(e.org||"not stated")+". "+(e.origin==="party"?"Published by the party.":"Classified by an editor.")),
+  e.type==="delivered"&&h("span",{class:"mute"},dueInfo(e)),
+  e.type==="delivered"&&!heldPower(e.party,e.year)&&h("span",{class:"mute"},"No record that this party held power after the "+(e.year||"stated")+" election, so this rating is not counted."),
   r&&r.note&&r.rev===e.at&&h("span",{class:"mute"},"Reviewer: "+r.note),
   flags.filter(f=>f.at>=e.at).map(f=>h("span",{class:"mute"},"Challenge: "+f.reason)),
   e.replaces&&h("span",{class:"mute"},"Proposed edit of an earlier entry."+(pendingEdit(e)?" The verified entry stays in use until this is checked.":"")),
+  reps.map(x=>h("div",{style:"margin-left:10px;padding-left:10px;border-left:3px solid var(--line)"},replyEl(x,false,"n-"))),
   mode==="editor"&&!withContext&&canWrite&&h("div",{class:"row"},h("button",{onclick:()=>{editing=editing===e.id?null:e.id;render()}},editing===e.id?"Cancel edit":"Edit")),
   editing===e.id&&!withContext&&editForm(e),
-  mode==="editor"&&h("details",{},h("summary",{class:"mute"},"Challenge this entry"),form("f-"+e.id,[field("What is wrong? Add a link if you can.",inp({id:"why-"+e.id,required:true,maxLength:500}))],"Send challenge",()=>write("flags/"+newId(),{entry:e.id,reason:$("why-"+e.id).value.trim(),by:uid,at:Date.now()},"Challenge recorded"))))}
+  mode==="editor"&&canWrite&&["votes","delivered"].includes(e.type)&&replyForm(e),
+  mode==="editor"&&challengeEl(e,""))}
 
 function editForm(e){const issue=cats().find(c=>c.name===e.cat)?.issues.find(i=>i.name===e.issue);
- const id=k=>"ed-"+k+"-"+e.id;
+ const id=k=>"ed-"+k+"-"+e.id,del=e.type==="delivered",link=e.type!=="says";
  const boxes=e.type==="says"&&issue?issue.options.map(o=>h("input",{type:"checkbox",id:id(o),value:o,checked:[].concat(e.options||[]).includes(o)})):[];
  const val=VALUES[e.type]&&sel(VALUES[e.type],{id:id("val")});if(val)val.value=e.value;
+ const prom=link&&sel([NOLINK,...promiseOptions(e.party,e.cat,e.issue)],{id:id("promise"),value:(resolve(e.promise)||{}).id||""});
  return form(id("f"),[val&&field("Result",val),boxes.map(b=>h("label",{class:"check"},b,b.value)),
+  prom&&field("Which promise does this relate to?",prom),
   field("Corrected text",h("textarea",{id:id("text"),rows:3,required:true,maxLength:1500,defaultValue:String(e.text||"")})),
+  del&&field("What changed, if the promise could not be kept (optional)",h("textarea",{id:id("circ"),rows:2,maxLength:800,defaultValue:String(e.circ||"")})),
+  del&&field("Source for what changed (https://, optional)",inp({id:id("circurl"),type:"url",pattern:"https://.*",maxLength:600,defaultValue:String(e.circUrl||"")})),
+  del&&field("Date the party was told about this rating (optional)",inp({id:id("notified"),type:"date",defaultValue:String(e.notified||"")})),
+  field("Election year",inp({id:id("year"),required:true,pattern:"[0-9]{4}",maxLength:4,inputMode:"numeric",defaultValue:String(e.year||"")})),
   field("Source link (https://)",inp({id:id("url"),type:"url",required:true,pattern:"https://.*",maxLength:600,defaultValue:String(e.url||"")})),
   field("Source type",sel(SRC,{id:id("src"),value:e.src||SRC[0]})),
   field("Date of the source (year or date)",inp({id:id("date"),maxLength:20,defaultValue:String(e.date||"")})),
   field("Page or reference",inp({id:id("page"),defaultValue:String(e.page||"")})),
+  field("Where does this entry come from?",sel(ORIGIN,{id:id("origin"),value:e.origin||"editor"})),
   field("Who is editing? (institution name, or Individual)",inp({id:id("org"),required:true,defaultValue:store.get("org","")}))],"Propose edit",async()=>{
    const{id:old,...rest}=e;const org=$(id("org")).value.trim();store.set("org",org);
-   const ok=await write("entries/"+newId(),{...rest,replaces:old,value:val?val.value:"",options:boxes.filter(b=>b.checked).map(b=>b.value),text:$(id("text")).value.trim(),url:$(id("url")).value.trim(),page:$(id("page")).value.trim(),src:$(id("src")).value,date:$(id("date")).value.trim(),org,by:uid,at:Date.now()},"Edit saved as unverified.");
+   const extra={year:$(id("year")).value.trim(),origin:$(id("origin")).value};
+   if(del&&!heldPower(e.party,extra.year)){say("Delivery ratings need a record that this party held power after the "+extra.year+" election. Add that record first.");return false}
+   if(prom)extra.promise=$(id("promise")).value;
+   if(del){extra.circ=$(id("circ")).value.trim();extra.circUrl=$(id("circurl")).value.trim();extra.notified=$(id("notified")).value}
+   const ok=await write("entries/"+newId(),{...rest,...extra,replaces:old,value:val?val.value:"",options:boxes.filter(b=>b.checked).map(b=>b.value),text:$(id("text")).value.trim(),url:$(id("url")).value.trim(),page:$(id("page")).value.trim(),src:$(id("src")).value,date:$(id("date")).value.trim(),org,by:uid,at:Date.now()},"Edit saved as unverified.");
    if(ok)editing=null;return ok})}
+
+function delivView(){const ps=parties(),out=[];
+ if(!ps.length)return[h("p",{},"No parties have been added for this country yet.")];
+ if(!ps.some(p=>p.id===dp))dp=ps[0].id;
+ const all=D.entries.filter(e=>e.country===country&&e.party===dp&&usable(e));
+ const years=[...new Set(all.filter(e=>e.type==="says").map(e=>String(e.year||"")))].sort().reverse();
+ if(!years.includes(dy))dy=years[0]||"";
+ out.push(h("p",{},"Each promise is shown with what has been recorded about it since: votes, delivery and whether it can be done. A result says what happened. The circumstances beside it say why, and do not change it. A rating counts only for a party with a record that it held power after that election."),
+  h("div",{class:"row"},field("Party",sel(ps.map(p=>[p.id,p.name+mark(p)]),{id:"dp",value:dp,onchange:e=>{dp=e.target.value;dy="";render()}})),
+   years.length>0&&field("Election year",sel(years.map(y=>[y,y||"Year not stated"]),{id:"dy",value:dy,onchange:e=>{dy=e.target.value;render()}}))),
+  h("label",{class:"check"},h("input",{type:"checkbox",checked:onlyVer,onchange:e=>{onlyVer=e.target.checked;render()}}),"Use verified information only"),
+  dy&&h("p",{class:"mute"},heldPower(dp,dy)?"Held power after the "+dy+" election (record exists).":"No record that this party held power after the "+dy+" election, so delivery ratings are not counted."));
+ const idx={};cats().forEach((c,ci)=>c.issues.forEach((i,ii)=>idx[key(c.name,i.name)]=ci*100+ii));
+ const promises=all.filter(e=>e.type==="says"&&String(e.year||"")===dy).sort((a,b)=>(idx[key(a.cat,a.issue)]??9999)-(idx[key(b.cat,b.issue)]??9999)||a.at-b.at);
+ if(!promises.length){out.push(h("p",{class:"mute"},"No promises have been entered for this party yet."+(onlyVer?" Try turning off the verified-only filter.":"")));return out}
+ const rec=all.filter(e=>["votes","delivered","doability"].includes(e.type));
+ const linked=new Map(promises.map(p=>[p.id,[]]));const loose=[];
+ for(const e of rec){const t=e.promise&&resolve(e.promise);if(t&&linked.has(t.id))linked.get(t.id).push(e);else if(String(e.year||"")===dy)loose.push(e)}
+ const tally={};for(const p of promises){const d=linked.get(p.id).filter(e=>e.type==="delivered"&&heldPower(e.party,e.year)).sort((a,b)=>a.at-b.at).pop();const k=d&&PCOLS.includes(d.value)?d.value:"No record yet";tally[k]=(tally[k]||0)+1}
+ out.push(h("div",{class:"box"},h("h3",{},promises.length+" promises"+(dy?", election "+dy:"")),
+  h("div",{class:"row"},[...PCOLS,"No record yet"].filter(k=>tally[k]).map(k=>h("span",{class:"tag res"},k+": "+tally[k]))),
+  h("span",{class:"mute"},"Each promise counts once, by its latest delivery result. Most promises show \"No record yet\" until someone enters evidence.")));
+ let lastCat="";
+ for(const p of promises){
+  if(p.cat!==lastCat){lastCat=p.cat;out.push(h("h2",{},p.cat))}
+  const ls=linked.get(p.id).sort((a,b)=>a.at-b.at);
+  out.push(h("div",{class:"box"},entryEl(p,true),h("h3",{},"What has been recorded"),
+   ls.length?ls.map(e=>entryEl(e)):h("p",{class:"mute"},"No vote, delivery or doability record has been linked to this promise yet.")))}
+ if(loose.length)out.push(h("h2",{},"Records not linked to a promise"),h("div",{class:"box"},loose.sort((a,b)=>a.at-b.at).map(e=>entryEl(e,true))));
+ return out}
 
 function matchView(){const out=[];const all=cats();
  const mine=picks[country]||(picks[country]={});const used=Object.values(mine).reduce((a,x)=>a+(x.pts||0),0);
@@ -143,7 +223,7 @@ function matchView(){const out=[];const all=cats();
  out.push(h("h2",{},"Your result"));
  if(!total)out.push(h("p",{class:"mute"},"Choose an option and give it points to see how parties compare."));
  else if(!parties().length)out.push(h("p",{},"No parties have been added for this country yet. Switch to Editor to add one."));
- else{const res=parties().map(p=>{let cov=0,hit=0;const rel=[];for(const[k,x]of chosen){const es=D.entries.filter(e=>e.country===country&&e.party===p.id&&key(e.cat,e.issue)===k&&usable(e));rel.push(...es);
+ else{const res=parties().map(p=>{let cov=0,hit=0;const rel=[];for(const[k,x]of chosen){const es=D.entries.filter(e=>e.country===country&&e.party===p.id&&key(e.cat,e.issue)===k&&usable(e));rel.push(...es.filter(e=>e.type!=="reply"));
     const s=es.filter(e=>e.type==="says"&&[].concat(e.options||[]).length);if(s.length){cov+=x.pts;if(s.some(e=>[].concat(e.options).includes(x.opt)))hit+=x.pts}}
    return{p,cov,hit,rel}}).sort((a,b)=>b.hit-a.hit||b.cov-a.cov);
   if(res.every(r=>r.hit<total/2))out.push(h("p",{},"No party here matches half of your points, based on the information entered so far."));
@@ -154,27 +234,104 @@ function matchView(){const out=[];const all=cats();
   out.push(h("p",{class:"mute"},"Limits: a match compares options only. It does not show whether a party is honest or able to deliver. Missing information is not the same as silence."))}
  return out}
 
-let sc="",si="",st="says";
-function addView(){const all=cats(),ps=parties();const c=all.find(x=>x.name===sc)||all[1];sc=c.name;const i=c.issues.find(x=>x.name===si)||c.issues[0];si=i.name;
+
+const IMPORT_HEAD=["party","category","issue","kind","result","options","text","url","source_type","page","date","year","origin","promise"];
+const IMPORT_MAX=200;let impRows=null,impText="";
+function parseCSV(t){const rows=[];let r=[],f="",q=false;t=String(t).replace(/^\uFEFF/,"");
+ for(let i=0;i<t.length;i++){const c=t[i];
+  if(q){if(c==='"'){if(t[i+1]==='"'){f+='"';i++}else q=false}else f+=c}
+  else if(c==='"')q=true;else if(c===","){r.push(f);f=""}
+  else if(c==="\n"||c==="\r"){if(c==="\r"&&t[i+1]==="\n")i++;r.push(f);f="";if(r.some(x=>x.trim()))rows.push(r);r=[]}
+  else f+=c}
+ r.push(f);if(r.some(x=>x.trim()))rows.push(r);return rows}
+function checkRow(o,ps,all){const err=[],g=k=>String(o[k]||"").trim(),low=x=>x.toLowerCase();
+ const party=ps.find(p=>low(p.name)===low(g("party")));if(!party)err.push("Party not found: "+(g("party")||"blank"));
+ const cat=all.find(c=>low(c.name)===low(g("category")));if(!cat)err.push("Category not found: "+(g("category")||"blank"));
+ const issue=cat&&cat.issues.find(i=>low(i.name)===low(g("issue")));if(cat&&!issue)err.push("Issue not found in that category: "+(g("issue")||"blank"));
+ const tk=Object.entries(TYPES).find(([k,l])=>low(l)===low(g("kind"))||k===low(g("kind")));if(!tk)err.push("Kind must be one of: "+Object.values(TYPES).join(", "));
+ const type=tk&&tk[0];let value="";
+ if(type&&VALUES[type]){const v=VALUES[type].find(x=>low(x)===low(g("result")));if(!v)err.push("Result must be one of: "+VALUES[type].join(", "));else value=v}
+ else if(type&&g("result"))err.push("A promise has no result. Leave it blank.");
+ let options=[];if(type==="says"&&issue&&g("options")){for(const w of g("options").split(";").map(x=>x.trim()).filter(Boolean)){const m=issue.options.find(x=>low(x)===low(w));if(m)options.push(m);else err.push("Option not in this issue: "+w)}}
+ else if(type&&type!=="says"&&g("options"))err.push("Only promises take options.");
+ const text=g("text");if(!text)err.push("Text is empty");else if(text.length>1500)err.push("Text is over 1500 characters");
+ const url=g("url");if(!/^https:\/\/\S+$/.test(url)||url.length>600)err.push("Source link must start with https://");
+ const year=g("year");if(!/^[0-9]{4}$/.test(year))err.push("Year must be four digits");
+ let src=SRC[0];if(g("source_type")){const m=SRC.find(x=>low(x)===low(g("source_type")));if(m)src=m;else err.push("Source type must be one of: "+SRC.join(", "))}
+ let origin="editor";if(g("origin")){const m=ORIGIN.find(([k,l])=>low(k)===low(g("origin")));if(m)origin=m[0];else err.push("Origin must be editor or party")}
+ let promise="";if(g("promise")&&type&&type!=="says"&&party&&cat&&issue){const ms=promiseOptions(party.id,cat.name,issue.name).filter(([id])=>true).map(([id])=>D.entries.find(x=>x.id===id)).filter(x=>x&&low(String(x.text)).includes(low(g("promise"))));
+  if(ms.length===1)promise=ms[0].id;else err.push(ms.length?"Promise text matches "+ms.length+" promises. Use more words.":"No promise of this party on this issue contains that text")}
+ else if(g("promise")&&type==="says")err.push("A promise cannot link to a promise");
+ if(type==="delivered"&&party&&/^[0-9]{4}$/.test(year)&&!heldPower(party.id,year))err.push("No record that "+party.name+" held power after the "+year+" election. Add that record first");
+ if(party&&cat&&issue&&text&&D.entries.some(x=>x.party===party.id&&x.cat===cat.name&&x.issue===issue.name&&x.type===type&&String(x.text).trim()===text&&current(x)))err.push("Already entered (same text)");
+ const d=err.length?null:{country,cat:cat.name,issue:issue.name,party:party.id,type,value,options,text,url,page:g("page"),src,date:g("date"),year,origin};
+ if(d&&type!=="says")d.promise=promise;
+ return{err,d,label:[g("party"),g("issue"),clip(text,50)].filter(Boolean).join(" | ")}}
+function importBox(ps,all){
+ const ta=h("textarea",{id:"imp-text",rows:6,placeholder:"Paste CSV here, or choose a file",style:"font-family:monospace;font-size:12px",defaultValue:impText,oninput:e=>{impText=e.target.value}});
+ const file=h("input",{type:"file",accept:".csv,text/csv,text/plain","aria-label":"Choose a CSV file",onchange:async e=>{const f=e.target.files[0];if(f){impText=await f.text();ta.value=impText;impRows=null}}});
+ const org=inp({id:"imp-org",value:store.get("org",""),defaultValue:store.get("org",""),"aria-label":"Who is importing"});
+ const tmpl=IMPORT_HEAD.join(",")+"\n"+['Labour','Money and jobs','Wages','Promise','','Raise the minimum wage','Says it will ban exploitative zero-hours contracts.','https://example.org/manifesto.pdf','Manifesto','45','2024','2024','editor',''].join(",")+"\n";
+ const out=[h("summary",{},"Import many entries from a file (CSV)"),
+  h("p",{class:"mute"},"One row per entry, one claim per row. Columns: "+IMPORT_HEAD.join(", ")+". Required: party, category, issue, kind, text, url, year. Options are separated by semicolons. The party, category and issue must already exist, with the same spelling. Everything imported is unverified. Up to "+IMPORT_MAX+" rows at a time."),
+  dl&&h("div",{class:"row"},h("button",{type:"button",onclick:()=>dl.save({filename:"import-template.csv",data:tmpl}).catch(()=>say("The file was not saved."))},"Download a template")),
+  field("CSV file",file),ta,field("Who is importing? (institution name, or Individual)",org),
+  h("div",{class:"row"},h("button",{type:"button",onclick:()=>{const rows=parseCSV(ta.value);if(rows.length<2){say("Add a header row and at least one data row.");return}
+    const head=rows[0].map(x=>x.trim().toLowerCase());const bad=["party","category","issue","kind","text","url","year"].filter(k=>!head.includes(k));
+    if(bad.length){say("Missing columns: "+bad.join(", "));return}
+    if(rows.length-1>IMPORT_MAX){say("Too many rows. Import up to "+IMPORT_MAX+" at a time.");return}
+    impRows=rows.slice(1).map((r,n)=>{const o={};head.forEach((k,i)=>o[k]=r[i]);return{n:n+2,...checkRow(o,ps,all)}});render()}},"Check the rows"))];
+ if(impRows){const ok=impRows.filter(r=>r.d);
+  out.push(h("p",{},ok.length+" of "+impRows.length+" rows are ready. "+(impRows.length-ok.length)+" have problems and will be skipped."),
+   ...impRows.filter(r=>!r.d).map(r=>h("div",{class:"entry"},h("strong",{},"Row "+r.n),h("span",{class:"mute"},r.label),h("span",{class:"mute"},r.err.join(". ")+"."))),
+   ok.length>0&&h("div",{class:"row"},h("button",{type:"button",class:"main",disabled:!canWrite,onclick:async ev=>{const o=$("imp-org")?$("imp-org").value.trim():org.value.trim();if(!o){say("Say who is importing.");return}
+     store.set("org",o);ev.target.disabled=true;let n=0;
+     for(const r of ok){try{await db.doc("entries/"+newId()).set({...r.d,org:o,by:uid,at:Date.now()});n++}catch(err){say("Stopped after "+n+" rows. "+(err.code==="invalid_argument"?"You may only have viewing access.":"Try again shortly."));break}}
+     impRows=null;render();if(n)say(n+" entries added. They show as unverified.")}},"Import "+ok.length+" valid rows")))}
+ return h("details",{class:"box",id:"d-import"},out)}
+let sc="",si="",st="says",dp="",dy="";
+function addView(){const all=cats(),ps=parties();const c=all.find(x=>x.name===sc)||all[0];sc=c.name;const i=c.issues.find(x=>x.name===si)||c.issues[0];si=i.name;
  const checks=i.options.map(o=>h("input",{type:"checkbox",value:o,id:"opt-"+o}));
  const out=[];if(mode==="editor"&&!canWrite)out.push(h("p",{},"Sign in as an editor to add or change entries."));
  out.push(h("div",{class:"row"},field("Category",sel(all.map(x=>x.name),{id:"sc",value:sc,onchange:e=>{sc=e.target.value;si="";render()}})),field("Issue",sel(c.issues.map(x=>x.name),{id:"si",value:si,onchange:e=>{si=e.target.value;render()}}))));
  out.push(h("h2",{},i.name+(i.note||"")));
- const es=D.entries.filter(e=>e.country===country&&e.cat===sc&&e.issue===si&&current(e)).sort((a,b)=>a.at-b.at);
+ const es=D.entries.filter(e=>e.country===country&&e.cat===sc&&e.issue===si&&current(e)&&e.type!=="reply").sort((a,b)=>a.at-b.at);
  out.push(h("div",{class:"box"},es.length?es.map(e=>entryEl(e)):h("p",{class:"mute"},mode==="editor"?"Nothing entered yet. Add information with a source below.":"Nothing entered yet. Switch to Editor to add information.")));
  if(mode!=="editor")return out;
  out.push(h("details",{class:"box",id:"d-entry"},h("summary",{},"Add information on this issue"),!ps.length?h("p",{},"Add a party first, below."):form("fe",[
-  field("Party",sel(ps.map(p=>[p.id,p.name+mark(p)]),{id:"e-party"})),
-  field("Kind of information",sel(Object.entries(TYPES),{id:"e-type",value:st,onchange:e=>{st=e.target.value;$("vwrap").hidden=!VALUES[st];$("owrap").hidden=st!=="says";$("e-val").replaceChildren(...(VALUES[st]||[]).map(v=>h("option",{},v)))}})),
+  field("Party",sel(ps.map(p=>[p.id,p.name+mark(p)]),{id:"e-party",onchange:e=>{$("e-promise").replaceChildren(...[NOLINK,...promiseOptions(e.target.value,sc,si)].map(o=>h("option",{value:o[0]},o[1])))}})),
+  field("Kind of information",sel(Object.entries(TYPES).filter(([k])=>k!=="reply"),{id:"e-type",value:st,onchange:e=>{st=e.target.value;$("vwrap").hidden=!VALUES[st];$("owrap").hidden=st!=="says";$("pwrap").hidden=st==="says";$("cwrap").hidden=st!=="delivered";$("e-val").replaceChildren(...(VALUES[st]||[]).map(v=>h("option",{},v)))}})),
+  h("div",{id:"pwrap",hidden:st==="says"},field("Which promise does this relate to?",sel([NOLINK,...promiseOptions(ps[0]&&ps[0].id,sc,si)],{id:"e-promise"}))),
   h("div",{id:"vwrap",hidden:!VALUES[st]},field("Result",sel(VALUES[st]||[],{id:"e-val"}))),
   h("div",{id:"owrap",hidden:st!=="says"},h("span",{class:"mute"},"Which options does this position support? Tick none if unclear."),checks.map(b=>h("label",{class:"check"},b,b.value))),
   field("What happened or what it says, in your own words",h("textarea",{id:"e-text",required:true,rows:3,maxLength:1500})),
+  h("div",{id:"cwrap",hidden:st!=="delivered",style:"display:flex;flex-direction:column;gap:9px"},
+   field("What changed, if the promise could not be kept (optional)",h("textarea",{id:"e-circ",rows:2,maxLength:800})),
+   field("Source for what changed (https://, optional)",inp({id:"e-circurl",type:"url",pattern:"https://.*",maxLength:600})),
+   field("Date the party was told about this rating (optional)",inp({id:"e-notified",type:"date"}))),
+  field("Election year the promise or term relates to",inp({id:"e-year",required:true,pattern:"[0-9]{4}",maxLength:4,inputMode:"numeric",placeholder:"2024"})),
   field("Source link (https://)",inp({id:"e-url",type:"url",required:true,pattern:"https://.*",maxLength:600})),
   field("Source type",sel(SRC,{id:"e-src"})),
   field("Date of the source (year or date)",inp({id:"e-date",maxLength:20})),
   field("Page or reference",inp({id:"e-page"})),
+  field("Where does this entry come from?",sel(ORIGIN,{id:"e-origin"})),
   field("Who is adding this? (institution name, or Individual)",inp({id:"e-org",required:true,value:store.get("org",""),defaultValue:store.get("org","")}))],"Add as unverified",()=>{store.set("org",$("e-org").value.trim());
-   return write("entries/"+newId(),{country,cat:sc,issue:si,party:$("e-party").value,type:st,value:VALUES[st]?$("e-val").value:"",options:st==="says"?checks.filter(b=>b.checked).map(b=>b.value):[],text:$("e-text").value.trim(),url:$("e-url").value.trim(),page:$("e-page").value.trim(),src:$("e-src").value,date:$("e-date").value.trim(),org:$("e-org").value.trim(),by:uid,at:Date.now()},"Added. It shows as unverified.")})));
+   const d={country,cat:sc,issue:si,party:$("e-party").value,type:st,value:VALUES[st]?$("e-val").value:"",options:st==="says"?checks.filter(b=>b.checked).map(b=>b.value):[],text:$("e-text").value.trim(),url:$("e-url").value.trim(),page:$("e-page").value.trim(),src:$("e-src").value,date:$("e-date").value.trim(),year:$("e-year").value.trim(),origin:$("e-origin").value,org:$("e-org").value.trim(),by:uid,at:Date.now()};
+   if(st==="delivered"&&!heldPower(d.party,d.year)){say("Delivery ratings need a record that this party held power after the "+d.year+" election. Add that record first (section below).");return false}
+   if(st!=="says")d.promise=$("e-promise").value;
+   if(st==="delivered"){d.circ=$("e-circ").value.trim();d.circUrl=$("e-circurl").value.trim();d.notified=$("e-notified").value}
+   return write("entries/"+newId(),d,"Added. It shows as unverified.")})));
+ if(ps.length)out.push(importBox(ps,all));
+ out.push(h("details",{class:"box",id:"d-term"},h("summary",{},"Record that a party held power"),!ps.length?h("p",{},"Add a party first, below."):form("ft",[
+  h("span",{class:"mute"},"Only a party that held power can be rated on delivery. Give the election after which it governed, and a source."),
+  field("Party",sel(ps.map(p=>[p.id,p.name+mark(p)]),{id:"t-party"})),
+  field("Election year",inp({id:"t-year",required:true,pattern:"[0-9]{4}",maxLength:4,inputMode:"numeric",placeholder:"2024"})),
+  field("Source link (https://)",inp({id:"t-url",type:"url",required:true,pattern:"https://.*",maxLength:600})),
+  field("Note (optional)",inp({id:"t-note",maxLength:300})),
+  field("Who is adding this? (institution name, or Individual)",inp({id:"t-org",required:true,value:store.get("org",""),defaultValue:store.get("org","")}))],"Add as unverified",()=>{
+   const party=$("t-party").value,year=$("t-year").value.trim();store.set("org",$("t-org").value.trim());
+   if(heldPower(party,year)){say("That record already exists.");return false}
+   return write("terms/"+newId(),{country,party,year,url:$("t-url").value.trim(),note:$("t-note").value.trim(),org:$("t-org").value.trim(),by:uid,at:Date.now()},"Added. It shows as unverified.")})));
  out.push(h("details",{class:"box",id:"d-party"},h("summary",{},"Add a party"),form("fp",[field("Party name",inp({id:"p-name",required:true}))],"Add party",()=>{const n=$("p-name").value.trim(),id=country+"-"+(slug(n)||newId());
   if(ps.some(p=>p.id===id||p.name.toLowerCase()===n.toLowerCase())){say("That party is already listed.");return false}return write("parties/"+id,{country,name:n,by:uid,at:Date.now()},"Party added")})));
  out.push(h("details",{class:"box",id:"d-cat"},h("summary",{},"Add a category or issue for this country"),form("fc",[
@@ -188,6 +345,7 @@ function addView(){const all=cats(),ps=parties();const c=all.find(x=>x.name===sc
 
 function reviewView(){const waits=x=>["unverified","disputed"].includes(status(x));
  const items=[...D.countries.filter(c=>c.id===country).map(x=>[x,"Country: "+x.name]),...D.parties.filter(x=>x.country===country).map(x=>[x,"Party: "+x.name]),
+  ...D.terms.filter(x=>x.country===country).map(x=>[x,"Held power: "+((D.parties.find(p=>p.id===x.party)||{}).name||x.party)+" after the "+x.year+" election. "+(x.note||"")+" Source: "+x.url]),
   ...D.categories.filter(x=>x.country===country).map(x=>[x,"Issue: "+key(x.name,x.issue)+". Options: "+[].concat(x.options||[]).join(", ")]),
   ...D.entries.filter(e=>e.country===country&&!replaced(e)).map(x=>[x,null])].filter(([x])=>waits(x));
  const out=[h("p",{},reviewer?"Open the source and check it before you verify. Try not to verify your own work.":"These are waiting. Only signed-in reviewers can verify.")];
@@ -204,8 +362,8 @@ let dl=null;
 function aboutView(){const exp=async(name,data)=>{try{await dl.save({filename:name,data:JSON.stringify(data,null,2)})}catch{say("The file was not saved.")}};
  return[h("div",{class:"box"},h("h2",{},"How it works"),h("p",{},"Every country starts with the same blank template of categories, issues, options and trade-offs. People add parties, new issues and information with a source."),
  h("p",{},"Users find their match and read the evidence. Editors add what is missing, propose edits and check the waiting list."),h("p",{},"New additions and edits are unverified. A reviewer checks the source and marks them verified, disputed or rejected. Editors can challenge an entry. A verified entry stays in use until an edit to it is verified."),
- h("h3",{},"Limits"),h("p",{},"Anyone can read, including unverified entries. Only editors given an account can add, and only reviewers can verify. Promises are not records. Party matching depends on how options are worded and how entries are tagged. Contributors can bring their own slant, so read the sources.")),
- dl&&h("div",{class:"row"},h("button",{onclick:()=>exp("blank-template.json",{template:T,entryTypes:TYPES,results:VALUES,sourceTypes:SRC})},"Download blank template"),
+ h("p",{},"Editors can import many entries at once from a CSV file after a preview of each row. Delivery ratings count only for a party with a record, with a source, that it held power after that election. When a party is told about a rating it has 14 days to reply, and an overdue reply is shown. Promised vs delivered shows each promise with the votes, delivery results and doability notes linked to it. What changed is shown beside a result and does not change it. A party can reply to a rating, and an editor records the reply with a source. Entries show the election year, and a Party-published tag when the party itself supplied the entry."),h("h3",{},"Limits"),h("p",{},"Anyone can read, including unverified entries. Only editors given an account can add, and only reviewers can verify. Promises are not records. Party matching depends on how options are worded and how entries are tagged. Contributors can bring their own slant, so read the sources.")),
+ dl&&h("div",{class:"row"},h("button",{onclick:()=>exp("blank-template.json",{template:T,entryTypes:TYPES,results:VALUES,sourceTypes:SRC,originOptions:ORIGIN})},"Download blank template"),
   h("button",{onclick:()=>exp("country-data.json",{country,categories:cats(),parties:parties().map(({by,...p})=>p),entries:D.entries.filter(e=>e.country===country&&current(e)).map(({by,...e})=>({...e,status:status(e)}))})},"Download this country's data"))]}
 
 function render(){
@@ -217,9 +375,9 @@ function render(){
  $("country").replaceChildren(...(cs.length?cs.map(c=>h("option",{value:c.id},c.name+mark(c))):[h("option",{value:""},"No countries yet")]));$("country").value=country;
  $("addC").disabled=!db||!canWrite;$("addC").hidden=mode!=="editor";if(mode!=="editor")$("cform").replaceChildren();
  $("mode").replaceChildren(h("span",{class:"mute"},"I am a"),...[["user","User"],["editor","Editor"]].map(([k,l])=>h("button",{"aria-pressed":String(mode===k),onclick:()=>{mode=k;editing=null;tab=k==="user"?"match":"add";render()}},l)));
- $("nav").replaceChildren(...(mode==="user"?[["match","Find my match"],["add","Browse"],["about","How it works"]]:[["add","Add and edit"],["review","Waiting list"],["about","How it works"]]).map(([k,l])=>h("button",{"aria-pressed":String(tab===k),onclick:()=>{tab=k;render()}},l)));
+ $("nav").replaceChildren(...(mode==="user"?[["match","Find my match"],["deliv","Promised vs delivered"],["add","Browse"],["about","How it works"]]:[["add","Add and edit"],["deliv","Promised vs delivered"],["review","Waiting list"],["about","How it works"]]).map(([k,l])=>h("button",{"aria-pressed":String(tab===k),onclick:()=>{tab=k;render()}},l)));
  const open=[...$("view").querySelectorAll("details[id][open]")].map(d=>d.id);
- const body=tab==="about"?aboutView():!country?[h("p",{},"No country yet. In Editor mode, add one to get the full blank template.")]:tab==="match"?matchView():tab==="add"?addView():reviewView();
+ const body=tab==="about"?aboutView():!country?[h("p",{},"No country yet. In Editor mode, add one to get the full blank template.")]:tab==="match"?matchView():tab==="deliv"?delivView():tab==="add"?addView():reviewView();
  $("view").replaceChildren(...body.filter(Boolean));
  for(const id of open)if($(id))$(id).open=true;
  if(tab==="match")for(const[k,x]of Object.entries(picks[country]||{})){const s=$("o-"+k);if(s)s.value=x.opt||""}

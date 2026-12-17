@@ -4,7 +4,7 @@
   const url = String(cfg.url || "").replace(/\/+$/, "");
   const key = String(cfg.key || "");
   const ready = url.startsWith("http") && !key.startsWith("PASTE") && key.length > 0;
-  const NAMES = ["countries", "categories", "parties", "entries", "reviews", "flags"];
+  const NAMES = ["countries", "categories", "parties", "entries", "reviews", "flags", "terms"];
   const SKEY = "ibp-session";
   let session = null, role = null, offline = false, docs = [], lastLoad = 0;
   const listeners = [];
@@ -64,7 +64,8 @@
         const copy = await (await fetch("data.json", { cache: "no-cache" })).json();
         docs = copy.docs;
         offline = true;
-        banner("The live database cannot be reached. You are seeing a saved copy from " + String(copy.saved || "an earlier date").slice(0, 10) + ". Adding and editing are off.");
+        if (cfg.demo) banner("This is a demonstration with sample data from " + String(copy.saved || "").slice(0, 10) + ". It is read-only. To build your own version for your country, see the README in the project repository.");
+        else banner("The live database cannot be reached. You are seeing a saved copy from " + String(copy.saved || "an earlier date").slice(0, 10) + ". Adding and editing are off.");
       } catch {
         banner("No data could be loaded. Try again later.");
         listeners.forEach(l => l.fail && l.fail());

@@ -18,7 +18,7 @@ Never use or share the secret key.
 
 ## B. Add your two values
 
-Open `site/config.js` in a text editor. Replace `PASTE_PROJECT_URL` and `PASTE_PUBLISHABLE_KEY`. Save.
+Open `site/config.js` in a text editor. Replace `PASTE_PROJECT_URL` and `PASTE_PUBLISHABLE_KEY`, and change `demo: true` to `demo: false`. Save.
 
 ## C. GitHub (keeps the files)
 

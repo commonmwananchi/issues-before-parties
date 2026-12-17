@@ -1,6 +1,8 @@
-// Paste your two Supabase values between the quotes, then save.
-// Use the PUBLISHABLE key only. Never put a secret key in this file.
+// DEMO MODE: this copy is read-only and shows the sample data in data.json.
+// To make your own editable version, follow SETUP.md: it replaces these lines
+// with your own Supabase values and sets demo to false.
 window.IBP_CONFIG = {
-  url: "https://vsfbxkwbhpvhblepgyja.supabase.co",
-  key: "sb_publishable_d42eSq3vOg3717yCnjwqKQ_4UNsjh3X"
+  demo: true,
+  url: "PASTE_PROJECT_URL",
+  key: "PASTE_PUBLISHABLE_KEY"
 };
